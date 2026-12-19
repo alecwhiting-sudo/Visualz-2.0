@@ -146,6 +146,8 @@ table.map td { padding: 6px 0; border-top: 1px solid var(--line); vertical-align
 table.map td:first-child { color: var(--photon); font-family: var(--font-mono); font-size: 0.72rem; width: 34%; padding-right: 10px; }
 .save-out { display: flex; flex-direction: column; gap: 8px; }
 .fmt-row { grid-template-columns: 4.5rem minmax(0, 1fr); }
+.exp-row { align-items: flex-end; }
+.qual { display: flex; flex-direction: column; gap: 3px; font-size: 0.7rem; color: var(--muted); flex: 1 1 auto; min-width: 0; }
 /* Layout: a big stage, and one narrow column of controls on the right (sliders first).
    The story panel opens between them and the stage gives up width for it. */
 .rack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -289,7 +291,7 @@ button.quiet { min-height: 32px; padding: 4px 10px; font-size: 0.76rem; align-se
     </section>
 
     <section class="panel" aria-labelledby="h-track">
-      <h2 id="h-track">Track &amp; export <span class="help" tabindex="0" role="button" aria-label="About track and export">?<span class="tip">Load an MP3 or WAV, or use the demo track. Vertical 9:16 suits Reels, TikTok and Shorts; Square 1:1 suits feed posts; Landscape 16:9 suits YouTube. Recording plays the whole track once, in real time, with sound, so keep this tab in front while it runs.</span></span></h2>
+      <h2 id="h-track">Track &amp; export <span class="help" tabindex="0" role="button" aria-label="About track and export">?<span class="tip">Load an MP3 or WAV, or use the demo track. Vertical 9:16 suits Reels, TikTok and Shorts; Square 1:1 suits feed posts; Landscape 16:9 suits YouTube. <br><br><b>Export video</b> renders every frame at full resolution, one by one, and encodes a high-quality MP4 (H.264 video, AAC audio where the browser has it). Nothing is dropped however busy the scene; it can take longer or shorter than the song. Keep the tab visible while it runs. Max is best for YouTube masters; High suits Reels and TikTok; Share makes small files.<br><br><b>Record live</b> is the older real-time recorder, for browsers without the video encoder.</span></span></h2>
       <div class="row tight">
         <label class="btn" for="file"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>Load MP3 / WAV</label>
         <input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg">
@@ -298,8 +300,16 @@ button.quiet { min-height: 32px; padding: 4px 10px; font-size: 0.76rem; align-se
       <div class="file-name" id="fileName">Demo: Mix.mp3</div>
       <div class="stats" id="hits"></div>
       <div class="row tight">
-        <button class="rec" id="recBtn" disabled><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg><span id="recLabel">Record video</span></button>
+        <button class="primary" id="expBtn" disabled><svg class="i" viewBox="0 0 24 24"><path d="M12 3v11m0 0-4-4m4 4 4-4M5 19h14" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="expLabel">Export video</span></button>
         <button id="stillBtn" disabled><svg class="i" viewBox="0 0 24 24"><path d="M4 5h3l2-2h6l2 2h3v14H4zm8 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>Save still</button>
+      </div>
+      <div class="row tight exp-row">
+        <label class="qual" for="qualSel">Quality<select id="qualSel">
+          <option value="max">Max · 30 Mbps</option>
+          <option value="high" selected>High · 18 Mbps</option>
+          <option value="share">Share · 8 Mbps</option>
+        </select></label>
+        <button class="rec quiet" id="recBtn" disabled><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg><span id="recLabel">Record live</span></button>
       </div>
       <div class="save-out" id="saveOut" hidden>
         <button class="primary" id="saveVidBtn">Save video</button>
@@ -317,6 +327,7 @@ button.quiet { min-height: 32px; padding: 4px 10px; font-size: 0.76rem; align-se
   </aside>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.1/build/mp4-muxer.js"></script>
 <script>
 "use strict";
 // =========================== CONFIG ========================================
@@ -4045,7 +4056,7 @@ function showOverlay(title, msg, progress) {
   if (progress != null) $("ovBar").style.width = Math.round(progress * 100) + "%";
 }
 function hideOverlay() { $("overlay").hidden = true; }
-function setEnabled(on) { for (const id of ["playBtn", "restartBtn", "recBtn", "stillBtn"]) $(id).disabled = !on; }
+function setEnabled(on) { for (const id of ["playBtn", "restartBtn", "recBtn", "stillBtn", "expBtn"]) $(id).disabled = !on; }
 
 // ----- settings UI -----
 function buildSettings() {
@@ -4427,6 +4438,7 @@ function pickMime() {
 $("recBtn").addEventListener("click", () => {
   if (app.recording) { finishPlayback(); return; }
   if (!app.F) return;
+  if (app.exporting) return;
   if (!canvas.captureStream || !window.MediaRecorder) {
     $("recNote").textContent = "This browser cannot record a canvas. Try Chrome on desktop or Android, or Safari 15 or newer.";
     return;
@@ -4442,7 +4454,7 @@ $("recBtn").addEventListener("click", () => {
   rec.onstop = () => {
     const type = rec.mimeType || mime || "video/webm";
     app.recBlob = new Blob(chunks, { type }); app.recExt = type.includes("mp4") ? "mp4" : "webm";
-    app.recording = null; $("recBtn").classList.remove("on"); $("recLabel").textContent = "Record video"; $("recBadge").hidden = true;
+    app.recording = null; $("recBtn").classList.remove("on"); $("recLabel").textContent = "Record live"; $("recBadge").hidden = true;
     $("playBtn").disabled = $("restartBtn").disabled = $("demoBtn").disabled = $("file").disabled = $("fmtSel").disabled = false;
     $("saveVidBtn").textContent = `Save video (${app.recExt.toUpperCase()}, ${(app.recBlob.size / 1048576).toFixed(1)} MB)`;
     $("saveOut").hidden = false;
@@ -4454,6 +4466,107 @@ $("recBtn").addEventListener("click", () => {
   app.recording = rec;
   $("recBtn").classList.add("on"); $("recLabel").textContent = "Stop recording"; $("recBadge").hidden = false;
   $("playBtn").disabled = $("restartBtn").disabled = $("demoBtn").disabled = $("file").disabled = $("fmtSel").disabled = true;
+});
+// ----- export: every frame rendered at full resolution, encoded with WebCodecs, packaged as MP4 -----
+const EXPORT_BITRATE = { max: 30e6, high: 18e6, share: 8e6 };
+async function pickVideoConfig(W, H, bitrate) {
+  for (const codec of ["avc1.640028", "avc1.4d0028", "avc1.42e028"]) {          // H.264 High, Main, Baseline (level 4.0)
+    const cfg = { codec, width: W, height: H, bitrate, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } };
+    try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) return cfg; } catch (_) {}
+  }
+  return null;
+}
+async function pickAudioConfig(sampleRate, channels) {
+  for (const [codec, mux, sr] of [["mp4a.40.2", "aac", sampleRate], ["mp4a.40.2", "aac", 48000], ["opus", "opus", 48000]]) {
+    const cfg = { codec, sampleRate: sr, numberOfChannels: channels, bitrate: 192000 };
+    try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) return { cfg, mux, sr }; } catch (_) {}
+  }
+  return null;
+}
+async function resampleTo(buf, sr, channels) {          // the song's audio at the encoder's sample rate
+  if (buf.sampleRate === sr && buf.numberOfChannels >= channels) return Array.from({ length: channels }, (_, c) => buf.getChannelData(c));
+  const oc = new OfflineAudioContext(channels, Math.ceil(buf.duration * sr), sr);
+  const src = oc.createBufferSource(); src.buffer = buf; src.connect(oc.destination); src.start();
+  const out = await oc.startRendering();
+  return Array.from({ length: channels }, (_, c) => out.getChannelData(c));
+}
+function exportUi(on) {
+  app.exporting = on;
+  $("expBtn").classList.toggle("on", on); $("expLabel").textContent = on ? "Cancel export" : "Export video";
+  for (const id of ["playBtn", "restartBtn", "demoBtn", "file", "fmtSel", "recBtn", "stillBtn", "qualSel", "resSel", "partSel"]) $(id).disabled = on;
+  $("visSel").disabled = on; $("recBadge").hidden = !on;
+  $("recBadge").firstChild.nodeValue = on ? "" : "REC ";                  // the badge reads EXPORT… while exporting
+}
+$("expBtn").addEventListener("click", async () => {
+  if (app.exporting) { app.cancelExport = true; return; }
+  if (!app.F || app.recording || app.busy) return;
+  if (!window.VideoEncoder || !window.AudioEncoder || !window.VideoFrame) {
+    $("recNote").textContent = "This browser has no video encoder for exporting. Use a recent Chrome or Edge, or Record live instead."; return;
+  }
+  if (!window.Mp4Muxer) { $("recNote").textContent = "The MP4 packager did not load. Check your connection and reload the page."; return; }
+  const W = CONFIG.W, H = CONFIG.H, F = app.F, N = F.nframes;
+  const vcfg = await pickVideoConfig(W, H, EXPORT_BITRATE[$("qualSel").value]);
+  if (!vcfg) { $("recNote").textContent = `This browser cannot encode H.264 at ${W} × ${H}. Try Chrome or Edge, or Record live.`; return; }
+  const channels = Math.min(2, app.buffer.numberOfChannels), ainfo = await pickAudioConfig(app.buffer.sampleRate, channels);
+  stopPlayback(); $("saveOut").hidden = true; app.recBlob = null; app.cancelExport = false;
+  exportUi(true);
+  $("recNote").textContent = ainfo && ainfo.mux === "opus" ? "This browser has no AAC encoder, so the sound will be Opus: fine for YouTube; Instagram may need AAC (export from Chrome or Edge on Mac or Windows)." : "";
+  let failed = null;
+  const muxer = new Mp4Muxer.Muxer({
+    target: new Mp4Muxer.ArrayBufferTarget(), fastStart: "in-memory", firstTimestampBehavior: "offset",
+    video: { codec: "avc", width: W, height: H, frameRate: FPS },
+    audio: ainfo ? { codec: ainfo.mux, sampleRate: ainfo.sr, numberOfChannels: channels } : undefined,
+  });
+  // sound first: it is quick
+  if (ainfo) {
+    $("recTime").textContent = "EXPORT · preparing sound";
+    const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => { failed = e; } });
+    aenc.configure(ainfo.cfg);
+    const data = await resampleTo(app.buffer, ainfo.sr, channels), total = data[0].length, step = 4096;
+    for (let off = 0; off < total && !failed; off += step) {
+      const len = Math.min(step, total - off), planar = new Float32Array(len * channels);
+      for (let c = 0; c < channels; c++) planar.set(data[c].subarray(off, off + len), c * len);
+      const ad = new AudioData({ format: "f32-planar", sampleRate: ainfo.sr, numberOfFrames: len, numberOfChannels: channels, timestamp: Math.round(off / ainfo.sr * 1e6), data: planar });
+      aenc.encode(ad); ad.close();
+      if (off % (step * 64) === 0) await tick();
+    }
+    await aenc.flush(); aenc.close();
+  }
+  // then the picture: a fresh scene at full resolution, every frame in order
+  const venc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => { failed = e; } });
+  venc.configure(vcfg);
+  const prevScale = app.scale; app.scale = 1; newScene();
+  const sc = app.scene, t0 = performance.now();
+  let i = 0;
+  for (; i < N && !app.cancelExport && !failed; i++) {
+    sc.step(i); sc.draw();
+    const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+    venc.encode(frame, { keyFrame: i % (FPS * 2) === 0 }); frame.close();
+    while (venc.encodeQueueSize > 4) await new Promise(r => setTimeout(r, 2));
+    if (i % 6 === 0) {
+      const el = (performance.now() - t0) / 1000, rate = (i + 1) / Math.max(0.001, el), left = (N - i - 1) / Math.max(0.1, rate);
+      $("recTime").textContent = `EXPORT ${fmtTime(i / FPS)} / ${fmtTime(F.duration)} · ${Math.round(100 * i / N)}% · ${rate.toFixed(0)} fps · ${fmtTime(left)} left`;
+      updateMeters(i); setProgress(i / FPS);
+      await tick();
+    }
+  }
+  try { await venc.flush(); } catch (e) { failed = failed || e; }
+  venc.close();
+  app.scale = prevScale; app.sceneKey = null;
+  if (app.cancelExport || failed) {
+    exportUi(false);
+    $("recNote").textContent = failed ? "Export stopped: " + (failed.message || failed) : "Export cancelled.";
+  } else {
+    muxer.finalize();
+    app.recBlob = new Blob([muxer.target.buffer], { type: "video/mp4" }); app.recExt = "mp4";
+    const secs = ((performance.now() - t0) / 1000).toFixed(0);
+    exportUi(false);
+    $("saveVidBtn").textContent = `Save video (MP4, ${W} × ${H}, ${(app.recBlob.size / 1048576).toFixed(0)} MB)`;
+    $("saveOut").hidden = false;
+    $("recNote").textContent = ($("recNote").textContent ? $("recNote").textContent + " " : "") + `Exported ${N} frames in ${secs} s.`;
+  }
+  app.busy = true; setEnabled(false);
+  try { await buildPoster(); } finally { app.busy = false; setEnabled(true); }
 });
 async function offerFile(blob, filename) {
   if (app.downloads) {

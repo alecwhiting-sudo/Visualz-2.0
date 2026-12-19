@@ -50,7 +50,7 @@ the page is opened straight from disk); use **Load MP3 or WAV** for any other tr
 - **Physics** is a line-for-line port of `render.py` (same CONFIG names and values, same seed).
 - **Rendering** uses WebGL2 with float buffers, matching the Python brightness at both render sizes.
 - **Format**: Vertical 9:16 (1080×1920), Square 1:1 (1080×1080) or Landscape 16:9 (1920×1080), chosen in the Export panel before recording. Simulation grids resize to keep square cells.
-- **Recording** uses the browser's MediaRecorder: it plays the track once, in real time.
+- **Export video** renders every frame at full resolution (1080×1920, 1080×1080 or 1920×1080), one by one with nothing dropped, encodes it with WebCodecs (H.264 High at 30 / 18 / 8 Mbps; AAC audio where the browser has an AAC encoder, otherwise Opus) and packages an MP4 with [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) 5.2.1 loaded from jsDelivr. Works in current Chrome and Edge (and recent Safari). **Record live** (MediaRecorder, real time) remains as a fallback.
   Chrome and Safari record MP4 (H.264); Firefox records WebM.
 
 ## Python version
